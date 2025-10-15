@@ -1547,76 +1547,122 @@ class VADHead(DETRHead):
         map_enc_pts_preds = preds_dicts['map_enc_pts_preds']
         ego_fut_preds = preds_dicts['ego_fut_preds']
 
-        num_dec_layers = len(all_cls_scores)
-        device = gt_labels_list[0].device
-
-        gt_bboxes_list = [torch.cat(
-            (gt_bboxes.gravity_center, gt_bboxes.tensor[:, 3:]),
-            dim=1).to(device) for gt_bboxes in gt_bboxes_list]
-
-        all_gt_bboxes_list = [gt_bboxes_list for _ in range(num_dec_layers)]
-        all_gt_labels_list = [gt_labels_list for _ in range(num_dec_layers)]
-        all_gt_attr_labels_list = [gt_attr_labels for _ in range(num_dec_layers)]
-        all_gt_bboxes_ignore_list = [
-            gt_bboxes_ignore for _ in range(num_dec_layers)
-        ]
-
-        losses_cls, losses_bbox, loss_traj, loss_traj_cls = multi_apply(
-            self.loss_single, all_cls_scores, all_bbox_preds, all_traj_preds,
-            all_traj_cls_scores, all_gt_bboxes_list, all_gt_labels_list,
-            all_gt_attr_labels_list, all_gt_bboxes_ignore_list)
-        
-
-        num_dec_layers = len(map_all_cls_scores)
-        device = map_gt_labels_list[0].device
-
-        map_gt_bboxes_list = [
-            map_gt_bboxes.bbox.to(device) for map_gt_bboxes in map_gt_vecs_list]
-        map_gt_pts_list = [
-            map_gt_bboxes.fixed_num_sampled_points.to(device) for map_gt_bboxes in map_gt_vecs_list]
-        if self.map_gt_shift_pts_pattern == 'v0':
-            map_gt_shifts_pts_list = [
-                gt_bboxes.shift_fixed_num_sampled_points.to(device) for gt_bboxes in map_gt_vecs_list]
-        elif self.map_gt_shift_pts_pattern == 'v1':
-            map_gt_shifts_pts_list = [
-                gt_bboxes.shift_fixed_num_sampled_points_v1.to(device) for gt_bboxes in map_gt_vecs_list]
-        elif self.map_gt_shift_pts_pattern == 'v2':
-            map_gt_shifts_pts_list = [
-                gt_bboxes.shift_fixed_num_sampled_points_v2.to(device) for gt_bboxes in map_gt_vecs_list]
-        elif self.map_gt_shift_pts_pattern == 'v3':
-            map_gt_shifts_pts_list = [
-                gt_bboxes.shift_fixed_num_sampled_points_v3.to(device) for gt_bboxes in map_gt_vecs_list]
-        elif self.map_gt_shift_pts_pattern == 'v4':
-            map_gt_shifts_pts_list = [
-                gt_bboxes.shift_fixed_num_sampled_points_v4.to(device) for gt_bboxes in map_gt_vecs_list]
-        else:
-            raise NotImplementedError
-        map_all_gt_bboxes_list = [map_gt_bboxes_list for _ in range(num_dec_layers)]
-        map_all_gt_labels_list = [map_gt_labels_list for _ in range(num_dec_layers)]
-        map_all_gt_pts_list = [map_gt_pts_list for _ in range(num_dec_layers)]
-        map_all_gt_shifts_pts_list = [map_gt_shifts_pts_list for _ in range(num_dec_layers)]
-        map_all_gt_bboxes_ignore_list = [
-            map_gt_bboxes_ignore for _ in range(num_dec_layers)
-        ]
-
-        map_losses_cls, map_losses_bbox, map_losses_iou, \
-            map_losses_pts, map_losses_dir = multi_apply(
-            self.map_loss_single, map_all_cls_scores, map_all_bbox_preds,
-            map_all_pts_preds, map_all_gt_bboxes_list, map_all_gt_labels_list,
-            map_all_gt_shifts_pts_list, map_all_gt_bboxes_ignore_list)
-
         loss_dict = dict()
-        # loss from the last decoder layer
-        loss_dict['loss_cls'] = losses_cls[-1]
-        loss_dict['loss_bbox'] = losses_bbox[-1]
-        loss_dict['loss_traj'] = loss_traj[-1]
-        loss_dict['loss_traj_cls'] = loss_traj_cls[-1]
-        # loss from the last decoder layer
-        loss_dict['loss_map_cls'] = map_losses_cls[-1]
-        loss_dict['loss_map_bbox'] = map_losses_bbox[-1]
-        loss_dict['loss_map_iou'] = map_losses_iou[-1]
-        loss_dict['loss_map_pts'] = map_losses_pts[-1]
-        loss_dict['loss_map_dir'] = map_losses_dir[-1]
+        zero_tensor = all_cls_scores[-1].sum() * 0
+
+        det_enabled = bool(gt_bboxes_list) and gt_bboxes_list[0] is not None
+        gt_bboxes_tensor_list = None
+        all_gt_bboxes_list = None
+        all_gt_labels_list = None
+        all_gt_attr_labels_list = None
+        all_gt_bboxes_ignore_list = None
+        if det_enabled:
+            num_dec_layers = len(all_cls_scores)
+            device = gt_labels_list[0].device
+            gt_bboxes_tensor_list = [torch.cat(
+                (gt_bboxes.gravity_center, gt_bboxes.tensor[:, 3:]),
+                dim=1).to(device) for gt_bboxes in gt_bboxes_list]
+
+            all_gt_bboxes_list = [gt_bboxes_tensor_list for _ in range(num_dec_layers)]
+            all_gt_labels_list = [gt_labels_list for _ in range(num_dec_layers)]
+            all_gt_attr_labels_list = [gt_attr_labels for _ in range(num_dec_layers)]
+            all_gt_bboxes_ignore_list = [
+                gt_bboxes_ignore for _ in range(num_dec_layers)
+            ]
+
+            losses_cls, losses_bbox, loss_traj, loss_traj_cls = multi_apply(
+                self.loss_single, all_cls_scores, all_bbox_preds, all_traj_preds,
+                all_traj_cls_scores, all_gt_bboxes_list, all_gt_labels_list,
+                all_gt_attr_labels_list, all_gt_bboxes_ignore_list)
+
+            loss_dict['loss_cls'] = losses_cls[-1]
+            loss_dict['loss_bbox'] = losses_bbox[-1]
+            loss_dict['loss_traj'] = loss_traj[-1]
+            loss_dict['loss_traj_cls'] = loss_traj_cls[-1]
+
+            num_dec_layer = 0
+            for loss_cls_i, loss_bbox_i in zip(losses_cls[:-1], losses_bbox[:-1]):
+                loss_dict[f'd{num_dec_layer}.loss_cls'] = loss_cls_i
+                loss_dict[f'd{num_dec_layer}.loss_bbox'] = loss_bbox_i
+                num_dec_layer += 1
+        else:
+            loss_dict['loss_cls'] = zero_tensor
+            loss_dict['loss_bbox'] = zero_tensor
+            loss_dict['loss_traj'] = zero_tensor
+            loss_dict['loss_traj_cls'] = zero_tensor
+
+        map_enabled = bool(map_gt_bboxes_list) and map_gt_bboxes_list[0] is not None
+        map_gt_bboxes_tensor_list = None
+        map_all_gt_bboxes_list = None
+        map_all_gt_labels_list = None
+        map_all_gt_pts_list = None
+        map_all_gt_shifts_pts_list = None
+        map_all_gt_bboxes_ignore_list = None
+        if map_enabled:
+            num_dec_layers = len(map_all_cls_scores)
+            device = map_gt_labels_list[0].device
+
+            map_gt_bboxes_tensor_list = [
+                map_gt_bboxes.bbox.to(device) for map_gt_bboxes in map_gt_vecs_list]
+            map_gt_pts_list = [
+                map_gt_bboxes.fixed_num_sampled_points.to(device) for map_gt_bboxes in map_gt_vecs_list]
+            if self.map_gt_shift_pts_pattern == 'v0':
+                map_gt_shifts_pts_list = [
+                    gt_bboxes.shift_fixed_num_sampled_points.to(device) for gt_bboxes in map_gt_vecs_list]
+            elif self.map_gt_shift_pts_pattern == 'v1':
+                map_gt_shifts_pts_list = [
+                    gt_bboxes.shift_fixed_num_sampled_points_v1.to(device) for gt_bboxes in map_gt_vecs_list]
+            elif self.map_gt_shift_pts_pattern == 'v2':
+                map_gt_shifts_pts_list = [
+                    gt_bboxes.shift_fixed_num_sampled_points_v2.to(device) for gt_bboxes in map_gt_vecs_list]
+            elif self.map_gt_shift_pts_pattern == 'v3':
+                map_gt_shifts_pts_list = [
+                    gt_bboxes.shift_fixed_num_sampled_points_v3.to(device) for gt_bboxes in map_gt_vecs_list]
+            elif self.map_gt_shift_pts_pattern == 'v4':
+                map_gt_shifts_pts_list = [
+                    gt_bboxes.shift_fixed_num_sampled_points_v4.to(device) for gt_bboxes in map_gt_vecs_list]
+            else:
+                raise NotImplementedError
+            map_all_gt_bboxes_list = [map_gt_bboxes_tensor_list for _ in range(num_dec_layers)]
+            map_all_gt_labels_list = [map_gt_labels_list for _ in range(num_dec_layers)]
+            map_all_gt_pts_list = [map_gt_pts_list for _ in range(num_dec_layers)]
+            map_all_gt_shifts_pts_list = [map_gt_shifts_pts_list for _ in range(num_dec_layers)]
+            map_all_gt_bboxes_ignore_list = [
+                map_gt_bboxes_ignore for _ in range(num_dec_layers)
+            ]
+
+            map_losses_cls, map_losses_bbox, map_losses_iou, \
+                map_losses_pts, map_losses_dir = multi_apply(
+                self.map_loss_single, map_all_cls_scores, map_all_bbox_preds,
+                map_all_pts_preds, map_all_gt_bboxes_list, map_all_gt_labels_list,
+                map_all_gt_shifts_pts_list, map_all_gt_bboxes_ignore_list)
+
+            loss_dict['loss_map_cls'] = map_losses_cls[-1]
+            loss_dict['loss_map_bbox'] = map_losses_bbox[-1]
+            loss_dict['loss_map_iou'] = map_losses_iou[-1]
+            loss_dict['loss_map_pts'] = map_losses_pts[-1]
+            loss_dict['loss_map_dir'] = map_losses_dir[-1]
+
+            num_dec_layer = 0
+            for map_loss_cls_i, map_loss_bbox_i, map_loss_iou_i, map_loss_pts_i, map_loss_dir_i in zip(
+                map_losses_cls[:-1],
+                map_losses_bbox[:-1],
+                map_losses_iou[:-1],
+                map_losses_pts[:-1],
+                map_losses_dir[:-1]
+            ):
+                loss_dict[f'd{num_dec_layer}.loss_map_cls'] = map_loss_cls_i
+                loss_dict[f'd{num_dec_layer}.loss_map_bbox'] = map_loss_bbox_i
+                loss_dict[f'd{num_dec_layer}.loss_map_iou'] = map_loss_iou_i
+                loss_dict[f'd{num_dec_layer}.loss_map_pts'] = map_loss_pts_i
+                loss_dict[f'd{num_dec_layer}.loss_map_dir'] = map_loss_dir_i
+                num_dec_layer += 1
+        else:
+            loss_dict['loss_map_cls'] = zero_tensor
+            loss_dict['loss_map_bbox'] = zero_tensor
+            loss_dict['loss_map_iou'] = zero_tensor
+            loss_dict['loss_map_pts'] = zero_tensor
+            loss_dict['loss_map_dir'] = zero_tensor
 
         # Planning Loss
         ego_fut_gt = ego_fut_gt.squeeze(1)
@@ -1637,42 +1683,42 @@ class VADHead(DETRHead):
         loss_dict['loss_plan_col'] = loss_planning_dict['loss_plan_col']
         loss_dict['loss_plan_dir'] = loss_planning_dict['loss_plan_dir']
 
-        # loss from other decoder layers
-        num_dec_layer = 0
-        for loss_cls_i, loss_bbox_i in zip(losses_cls[:-1], losses_bbox[:-1]):
-            loss_dict[f'd{num_dec_layer}.loss_cls'] = loss_cls_i
-            loss_dict[f'd{num_dec_layer}.loss_bbox'] = loss_bbox_i
-            num_dec_layer += 1
-        # loss from other decoder layers
-        num_dec_layer = 0
-        for map_loss_cls_i, map_loss_bbox_i, map_loss_iou_i, map_loss_pts_i, map_loss_dir_i in zip(
-            map_losses_cls[:-1],
-            map_losses_bbox[:-1],
-            map_losses_iou[:-1],
-            map_losses_pts[:-1],
-            map_losses_dir[:-1]
-        ):
-            loss_dict[f'd{num_dec_layer}.loss_map_cls'] = map_loss_cls_i
-            loss_dict[f'd{num_dec_layer}.loss_map_bbox'] = map_loss_bbox_i
-            loss_dict[f'd{num_dec_layer}.loss_map_iou'] = map_loss_iou_i
-            loss_dict[f'd{num_dec_layer}.loss_map_pts'] = map_loss_pts_i
-            loss_dict[f'd{num_dec_layer}.loss_map_dir'] = map_loss_dir_i
-            num_dec_layer += 1
+        if det_enabled:
+            num_dec_layer = 0
+            for loss_cls_i, loss_bbox_i in zip(losses_cls[:-1], losses_bbox[:-1]):
+                loss_dict[f'd{num_dec_layer}.loss_cls'] = loss_cls_i
+                loss_dict[f'd{num_dec_layer}.loss_bbox'] = loss_bbox_i
+                num_dec_layer += 1
+        if map_enabled:
+            num_dec_layer = 0
+            for map_loss_cls_i, map_loss_bbox_i, map_loss_iou_i, map_loss_pts_i, map_loss_dir_i in zip(
+                map_losses_cls[:-1],
+                map_losses_bbox[:-1],
+                map_losses_iou[:-1],
+                map_losses_pts[:-1],
+                map_losses_dir[:-1]
+            ):
+                loss_dict[f'd{num_dec_layer}.loss_map_cls'] = map_loss_cls_i
+                loss_dict[f'd{num_dec_layer}.loss_map_bbox'] = map_loss_bbox_i
+                loss_dict[f'd{num_dec_layer}.loss_map_iou'] = map_loss_iou_i
+                loss_dict[f'd{num_dec_layer}.loss_map_pts'] = map_loss_pts_i
+                loss_dict[f'd{num_dec_layer}.loss_map_dir'] = map_loss_dir_i
+                num_dec_layer += 1
 
         # loss of proposal generated from encode feature map.
-        if enc_cls_scores is not None:
+        if det_enabled and enc_cls_scores is not None:
             binary_labels_list = [
                 torch.zeros_like(gt_labels_list[i])
                 for i in range(len(all_gt_labels_list))
             ]
             enc_loss_cls, enc_losses_bbox = \
                 self.loss_single(enc_cls_scores, enc_bbox_preds,
-                                 gt_bboxes_list, binary_labels_list,
+                                 gt_bboxes_tensor_list, binary_labels_list,
                                  gt_bboxes_ignore)
             loss_dict['enc_loss_cls'] = enc_loss_cls
             loss_dict['enc_loss_bbox'] = enc_losses_bbox
 
-        if map_enc_cls_scores is not None:
+        if map_enabled and map_enc_cls_scores is not None:
             map_binary_labels_list = [
                 torch.zeros_like(map_gt_labels_list[i])
                 for i in range(len(map_all_gt_labels_list))
@@ -1682,7 +1728,7 @@ class VADHead(DETRHead):
                  map_enc_loss_pts, map_enc_loss_dir = \
                 self.map_loss_single(
                     map_enc_cls_scores, map_enc_bbox_preds,
-                    map_enc_pts_preds, map_gt_bboxes_list,
+                    map_enc_pts_preds, map_gt_bboxes_tensor_list,
                     map_binary_labels_list, map_gt_pts_list,
                     map_gt_bboxes_ignore
                 )
